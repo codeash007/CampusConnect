@@ -18,7 +18,8 @@ Protected API operations are available under the typed tRPC router:
 | `location.checkEligibility` | Perform a transient foreground location radius check and persist only the outcome |
 | `discovery.list` | Return only active, approved, adult-verified, preference-compatible, unblocked profiles after a current eligible location check |
 | `discovery.action` | Persist an idempotent like/pass and create a canonical match only after reciprocal likes |
-| `matches.list` | List the authenticated user's active matches |
+| `matches.list` | List the authenticated user's active matches with safe opposite-profile and conversation metadata |
+| `matches.unmatch` | Authorize the participant, end the match, and close its conversation |
 | `matches.block` / `safety.block` | Persist a block and close the corresponding active match |
 | `conversations.messages` | Read messages only when the caller is a participant in the active match |
 | `conversations.send` | Send a bounded message only inside an authorized conversation |
@@ -56,6 +57,10 @@ The authenticated My profile screen now reads `account.snapshot` instead of show
 Authenticated Discover now requests a foreground browser location check through `location.checkEligibility`, shows pending, denied, outside-campus, and unconfigured states, and only fetches candidates through `discovery.list` after eligibility succeeds. Candidate cards use backend profile data and do not invent ages, photos, or interest badges when those fields are unavailable. Like and pass controls call the protected `discovery.action` mutation, preserve idempotency on the server, and surface mutual-match success without claiming a match before the backend confirms it. The labelled demo remains synthetic and independent.
 
 ## Validation completed
+
+## Matches UI and unmatch completion
+
+Authenticated Matches now consumes `matches.list` and never renders the synthetic match records. It displays the other participant's safe profile fields, initials fallback, match date, conversation availability, loading/error/empty states, and a message action. `matches.unmatch` requires the authenticated user to be a participant, ends the active match, closes the associated conversation, and is exposed in the UI behind an explicit confirmation modal. Blocked participants are filtered from match results and block operations also close related conversations. Real persistent message rendering remains the next phase, as specified by the Phase 2A brief.
 
 - TypeScript check passes.
 - Production build passes.

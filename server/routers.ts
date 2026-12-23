@@ -28,7 +28,7 @@ export const appRouter = router({
     list: protectedProcedure.query(({ ctx }) => campus.getDiscoverCandidates(ctx.user.id)),
     action: protectedProcedure.input(z.object({ receiverId: z.number().int().positive(), action: z.enum(["like", "pass"]) })).mutation(({ ctx, input }) => campus.applyLike(ctx.user.id, input.receiverId, input.action)),
   }),
-  matches: router({ list: protectedProcedure.query(({ ctx }) => campus.listMatches(ctx.user.id)), block: protectedProcedure.input(z.object({ userId: z.number().int().positive() })).mutation(({ ctx, input }) => campus.blockUser(ctx.user.id, input.userId)) }),
+  matches: router({ list: protectedProcedure.query(({ ctx }) => campus.listMatches(ctx.user.id)), unmatch: protectedProcedure.input(z.object({ matchId: z.number().int().positive() })).mutation(({ ctx, input }) => campus.unmatch(ctx.user.id, input.matchId)), block: protectedProcedure.input(z.object({ userId: z.number().int().positive() })).mutation(({ ctx, input }) => campus.blockUser(ctx.user.id, input.userId)) }),
   conversations: router({
     messages: protectedProcedure.input(z.object({ conversationId: z.number().int().positive() })).query(({ ctx, input }) => campus.listMessages(ctx.user.id, input.conversationId)),
     send: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), body: z.string().trim().min(1).max(2000) })).mutation(({ ctx, input }) => campus.sendMessage(ctx.user.id, input.conversationId, input.body)),

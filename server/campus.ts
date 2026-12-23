@@ -88,7 +88,26 @@ export async function applyLike(userId: number, receiverId: number, action: "lik
 
 export async function listMatches(userId: number) {
   const db = await getDb(); if (!db) throw new Error("Database is not available");
-  return db.select().from(matches).where(and(eq(matches.status, "active"), or(eq(matches.userLowId, userId), eq(matches.userHighId, userId)))).orderBy(desc(matches.createdAt));
+  const rows = await db.select({ match: matches, conversation: conversations }).from(matches).leftJoin(conversations, eq(conversations.matchId, matches.id)).where(and(eq(matches.status, "active"), or(eq(matches.userLowId, userId), eq(matches.userHighId, userId)))).orderBy(desc(matches.createdAt));
+  const result = [];
+  for (const row of rows) {
+    const otherUserId = row.match.userLowId === userId ? row.match.userHighId : row.match.userLowId;
+    const [other] = await db.select({ user: users, profile: profiles }).from(users).leftJoin(profiles, eq(profiles.userId, users.id)).where(and(eq(users.id, otherUserId), eq(users.status, "active"))).limit(1);
+    if (!other) continue;
+    const [blocked] = await db.select().from(blocks).where(or(and(eq(blocks.blockerId, userId), eq(blocks.blockedId, otherUserId)), and(eq(blocks.blockerId, otherUserId), eq(blocks.blockedId, userId)))).limit(1);
+    if (blocked) continue;
+    result.push({ matchId: row.match.id, otherUserId, conversationId: row.conversation?.id ?? null, createdAt: row.match.createdAt, status: row.match.status, profile: other.profile ? { displayName: other.profile.displayName, bio: other.profile.bio, courseLabel: other.profile.courseLabel, yearLabel: other.profile.yearLabel, profileStatus: other.profile.profileStatus } : null });
+  }
+  return result;
+}
+
+export async function unmatch(userId: number, matchId: number) {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  const [match] = await db.select().from(matches).where(and(eq(matches.id, matchId), eq(matches.status, "active"), or(eq(matches.userLowId, userId), eq(matches.userHighId, userId)))).limit(1);
+  if (!match) throw new Error("Match unavailable");
+  await db.update(matches).set({ status: "ended", endedAt: new Date() }).where(eq(matches.id, matchId));
+  await db.update(conversations).set({ status: "closed" }).where(eq(conversations.matchId, matchId));
+  return { success: true, matchId } as const;
 }
 
 export async function listMessages(userId: number, conversationId: number) {
@@ -110,6 +129,8 @@ export async function blockUser(userId: number, blockedId: number) {
   const db = await getDb(); if (!db) throw new Error("Database is not available");
   await db.insert(blocks).values({ blockerId: userId, blockedId }).onDuplicateKeyUpdate({ set: { blockerId: userId } });
   await db.update(matches).set({ status: "ended", endedAt: new Date() }).where(or(and(eq(matches.userLowId, userId), eq(matches.userHighId, blockedId)), and(eq(matches.userLowId, blockedId), eq(matches.userHighId, userId))));
+  const ended = await db.select({ id: matches.id }).from(matches).where(or(and(eq(matches.userLowId, userId), eq(matches.userHighId, blockedId)), and(eq(matches.userLowId, blockedId), eq(matches.userHighId, userId))));
+  for (const match of ended) await db.update(conversations).set({ status: "closed" }).where(eq(conversations.matchId, match.id));
 }
 
 export async function createReport(userId: number, targetUserId: number, category: string, details?: string, targetMessageId?: number) {
