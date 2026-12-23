@@ -28,7 +28,7 @@ pnpm install
 pnpm dev
 ```
 
-The development server listens on port `3000` by default. Required runtime values should be supplied through a local `.env` file; never commit secrets.
+The development server listens on port `3000` by default. Copy `.env.example` to `.env`, then supply local runtime values. Never commit `.env` or real secrets.
 
 ## Checks and database
 
