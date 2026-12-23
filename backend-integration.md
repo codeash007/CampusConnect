@@ -1,6 +1,69 @@
+# CampusConnect backend integration
+
+## Implemented in this milestone
+
+CampusConnect now uses the starter's real Manus OAuth session and protected tRPC procedures instead of silently treating the local demo as an authenticated account. The public landing page has a real secure sign-in action. The existing visual experience remains available as a clearly labelled synthetic demo at `/?demo=1`; the demo never claims a real account, verification, or persisted conversation.
+
+The managed MySQL schema now includes users, profiles, age checks, student verification, preferences, interests, user interests, private profile photos, likes/passes, matches, conversations, messages, blocks, reports, moderation actions, consent records, location checks, campus configuration, audit logs, and deletion requests. The additive migration is `drizzle/0001_sweet_loa.sql`.
+
+Protected API operations are available under the typed tRPC router:
+
+| Procedure | Purpose |
+| --- | --- |
+| `account.snapshot` | Read the authenticated account, profile, preferences, and verification state |
+| `account.saveProfile` | Create or update the authenticated profile and mark it pending review |
+| `account.savePreferences` | Persist age, intent, and discovery preferences |
+| `account.consent` | Persist versioned required/optional consent records |
+| `account.requestDeletion` | Create a deletion request and mark the account deleted |
+| `location.checkEligibility` | Perform a transient foreground location radius check and persist only the outcome |
+| `discovery.list` | Return only active, approved, adult-verified, preference-compatible, unblocked profiles after a current eligible location check |
+| `discovery.action` | Persist an idempotent like/pass and create a canonical match only after reciprocal likes |
+| `matches.list` | List the authenticated user's active matches |
+| `matches.block` / `safety.block` | Persist a block and close the corresponding active match |
+| `conversations.messages` | Read messages only when the caller is a participant in the active match |
+| `conversations.send` | Send a bounded message only inside an authorized conversation |
+| `safety.report` | Persist a categorized private report and an audit event |
+| `admin.verificationQueue` | Read the verification queue only for application admins |
+
+## Authentication configuration
+
+The project uses the platform-provided Manus OAuth session contract and keeps the required `webdev_app_session` cookie behavior. The project supports the platform's configured OAuth identity. It does not claim to provide email/password registration, password reset, or outbound email verification because the managed platform does not provide those primitives by default.
+
+To add application-owned email/password accounts, configure Better Auth and an outbound email provider as a separate, explicitly approved authentication replacement. Never implement password hashing or reset tokens manually.
+
+## Location implementation note
+
+The managed database is MySQL-compatible, not PostgreSQL/PostGIS. The implementation therefore performs a server-side Haversine calculation against an admin-configured campus latitude/longitude and radius, persists only the eligibility result, and never stores raw coordinates. If a future deployment requires PostGIS specifically, it must move this capability to an external PostgreSQL service and migrate the location query contract.
+
+The LPU campus anchor is intentionally not seeded because the PRD requires an authorized, verified reference point rather than a guessed centroid. A `campus_config` row must be added by an authorized operator before eligibility can pass.
+
+## Required configuration before a real pilot
+
+The pilot still needs a reviewed age-assurance provider or manual workflow, a campus-verification provider or secured reviewer upload route, private storage configuration for evidence and approved photos, an outbound mail provider if email/password is selected, configured OAuth providers, rate limiting, MFA for privileged roles, a verified campus anchor, retention periods, and legal/privacy approval for the India launch context.
+
+## Security model
+
+Every mutable operation is behind a protected procedure. Admin queue access uses the server-side application role, not a client-provided flag. Message access verifies match participation. Likes, matches, blocks, reports, deletion requests, consent, and location results are persisted. Audit records intentionally omit message bodies, raw coordinates, and verification evidence.
+
+The managed MySQL service does not expose PostgreSQL Row Level Security. The project therefore uses server-side object authorization and role checks. If RLS is a hard launch requirement, the database must be moved to a PostgreSQL service with explicit policies and a reviewed migration.
 
 ## Profile UI completion
 
 The authenticated My profile screen now reads `account.snapshot` instead of showing a hardcoded personal profile. New accounts get default preference and age-check rows initialized safely on their first snapshot request. Users see a clear create-profile onboarding state when no profile exists, and can create or edit display name, bio, course, and year through a validated modal backed by `account.saveProfile`; successful saves invalidate the account snapshot. The labelled demo keeps its synthetic profile controls separate from authenticated data.
 
-The profile editor is implemented and typechecked. Live authenticated save verification still requires an authorized OAuth test account; the public demo remains intentionally synthetic.
+## Discover UI completion
+
+Authenticated Discover now requests a foreground browser location check through `location.checkEligibility`, shows pending, denied, outside-campus, and unconfigured states, and only fetches candidates through `discovery.list` after eligibility succeeds. Candidate cards use backend profile data and do not invent ages, photos, or interest badges when those fields are unavailable. Like and pass controls call the protected `discovery.action` mutation, preserve idempotency on the server, and surface mutual-match success without claiming a match before the backend confirms it. The labelled demo remains synthetic and independent.
+
+## Validation completed
+
+- TypeScript check passes.
+- Production build passes.
+- Additive migrations apply successfully in an isolated empty database.
+- The managed migration was applied successfully to the project database.
+- `/api/health` returns a healthy response.
+- `/manus-routes.json` returns valid JSON.
+- Existing test suite passes: 7 files, 123 tests.
+- Demo HTML/runtime smoke check passes.
+
+Browser-level mobile and visual QA, live OAuth callback testing, real provider age verification, private storage upload testing, and end-to-end authenticated writes still require configured credentials and an authorized test account.
