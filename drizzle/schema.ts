@@ -1,30 +1,35 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, boolean, decimal, index, uniqueIndex } from "drizzle-orm/mysql-core";
 
-/**
- * Core user table backing auth flow.
- * Extend this file with additional tables as your product grows.
- * Columns use camelCase to match both database fields and generated types.
- */
 export const users = mysqlTable("users", {
-  /**
-   * Surrogate primary key. Auto-incremented numeric value managed by the database.
-   * Use this for relations between tables.
-   */
   id: int("id").autoincrement().primaryKey(),
-  /** Manus OAuth identifier (openId) returned from the OAuth callback. Unique per user. */
   openId: varchar("openId", { length: 64 }).notNull().unique(),
-  name: text("name"),
-  email: varchar("email", { length: 320 }),
-  loginMethod: varchar("loginMethod", { length: 64 }),
-  /** Current Manus team role, separate from this site's role. */
-  teamRole: varchar("teamRole", { length: 64 }),
-  role: mysqlEnum("role", ["user", "admin"]).default("user").notNull(),
-  createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-  lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
+  name: text("name"), email: varchar("email", { length: 320 }), loginMethod: varchar("loginMethod", { length: 64 }),
+  teamRole: varchar("teamRole", { length: 64 }), role: mysqlEnum("role", ["user", "admin", "verifier", "moderator", "support"]).default("user").notNull(),
+  status: mysqlEnum("status", ["active", "restricted", "deleted"]).default("active").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(), updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(), lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
+}, table => ({ statusIdx: index("users_status_idx").on(table.status) }));
+
+export const profiles = mysqlTable("profiles", {
+  userId: int("userId").primaryKey(), displayName: varchar("displayName", { length: 80 }).notNull(), bio: varchar("bio", { length: 500 }), courseLabel: varchar("courseLabel", { length: 120 }), yearLabel: varchar("yearLabel", { length: 32 }), profileStatus: mysqlEnum("profileStatus", ["draft", "pending", "approved", "rejected"]).default("draft").notNull(), paused: boolean("paused").default(false).notNull(), createdAt: timestamp("createdAt").defaultNow().notNull(), updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
-export type User = typeof users.$inferSelect;
-export type InsertUser = typeof users.$inferInsert;
+export const ageChecks = mysqlTable("age_checks", { userId: int("userId").primaryKey(), status: mysqlEnum("status", ["pending", "verified_18_plus", "ineligible", "unavailable"]).default("pending").notNull(), method: varchar("method", { length: 64 }), providerRef: varchar("providerRef", { length: 128 }), verifiedAt: timestamp("verifiedAt"), updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull() });
+export const studentVerifications = mysqlTable("student_verifications", { userId: int("userId").primaryKey(), status: mysqlEnum("status", ["pending", "approved", "rejected", "more_info"]).default("pending").notNull(), method: varchar("method", { length: 64 }), evidenceKey: varchar("evidenceKey", { length: 255 }), reviewedBy: int("reviewedBy"), reviewedAt: timestamp("reviewedAt"), reasonCode: varchar("reasonCode", { length: 64 }), createdAt: timestamp("createdAt").defaultNow().notNull(), updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull() }, table => ({ statusIdx: index("student_verification_status_idx").on(table.status) }));
+export const preferences = mysqlTable("preferences", { userId: int("userId").primaryKey(), ageMin: int("ageMin").default(18).notNull(), ageMax: int("ageMax").default(99).notNull(), intent: mysqlEnum("intent", ["friends", "dating", "open_to_both"]).default("open_to_both").notNull(), discoveryEnabled: boolean("discoveryEnabled").default(true).notNull(), updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull() });
+export const interests = mysqlTable("interests", { id: int("id").autoincrement().primaryKey(), label: varchar("label", { length: 64 }).notNull().unique(), active: boolean("active").default(true).notNull() });
+export const userInterests = mysqlTable("user_interests", { userId: int("userId").notNull(), interestId: int("interestId").notNull() }, table => ({ pk: uniqueIndex("user_interest_pair_idx").on(table.userId, table.interestId), userIdx: index("user_interest_user_idx").on(table.userId) }));
+export const profilePhotos = mysqlTable("profile_photos", { id: int("id").autoincrement().primaryKey(), userId: int("userId").notNull(), objectKey: varchar("objectKey", { length: 255 }).notNull(), moderationStatus: mysqlEnum("moderationStatus", ["pending", "approved", "rejected"]).default("pending").notNull(), createdAt: timestamp("createdAt").defaultNow().notNull() }, table => ({ photoUserIdx: index("profile_photo_user_idx").on(table.userId) }));
+export const likes = mysqlTable("likes", { senderId: int("senderId").notNull(), receiverId: int("receiverId").notNull(), action: mysqlEnum("action", ["like", "pass"]).notNull(), createdAt: timestamp("createdAt").defaultNow().notNull() }, table => ({ pair: uniqueIndex("likes_pair_idx").on(table.senderId, table.receiverId), receiverIdx: index("likes_receiver_idx").on(table.receiverId) }));
+export const matches = mysqlTable("matches", { id: int("id").autoincrement().primaryKey(), userLowId: int("userLowId").notNull(), userHighId: int("userHighId").notNull(), status: mysqlEnum("status", ["active", "ended"]).default("active").notNull(), createdAt: timestamp("createdAt").defaultNow().notNull(), endedAt: timestamp("endedAt") }, table => ({ pair: uniqueIndex("matches_pair_idx").on(table.userLowId, table.userHighId), highIdx: index("matches_high_idx").on(table.userHighId) }));
+export const conversations = mysqlTable("conversations", { id: int("id").autoincrement().primaryKey(), matchId: int("matchId").notNull().unique(), status: mysqlEnum("status", ["active", "closed"]).default("active").notNull(), createdAt: timestamp("createdAt").defaultNow().notNull() });
+export const messages = mysqlTable("messages", { id: int("id").autoincrement().primaryKey(), conversationId: int("conversationId").notNull(), senderId: int("senderId").notNull(), body: varchar("body", { length: 2000 }).notNull(), createdAt: timestamp("createdAt").defaultNow().notNull(), deletedAt: timestamp("deletedAt") }, table => ({ conversationIdx: index("messages_conversation_idx").on(table.conversationId, table.createdAt) }));
+export const blocks = mysqlTable("blocks", { blockerId: int("blockerId").notNull(), blockedId: int("blockedId").notNull(), createdAt: timestamp("createdAt").defaultNow().notNull() }, table => ({ pair: uniqueIndex("blocks_pair_idx").on(table.blockerId, table.blockedId) }));
+export const reports = mysqlTable("reports", { id: int("id").autoincrement().primaryKey(), reporterId: int("reporterId").notNull(), targetUserId: int("targetUserId").notNull(), targetMessageId: int("targetMessageId"), category: varchar("category", { length: 80 }).notNull(), details: varchar("details", { length: 1000 }), status: mysqlEnum("status", ["open", "reviewing", "resolved", "dismissed"]).default("open").notNull(), createdAt: timestamp("createdAt").defaultNow().notNull() }, table => ({ statusIdx: index("reports_status_idx").on(table.status) }));
+export const moderationActions = mysqlTable("moderation_actions", { id: int("id").autoincrement().primaryKey(), reportId: int("reportId").notNull(), actorId: int("actorId").notNull(), action: varchar("action", { length: 64 }).notNull(), reasonCode: varchar("reasonCode", { length: 80 }).notNull(), createdAt: timestamp("createdAt").defaultNow().notNull() });
+export const consentRecords = mysqlTable("consent_records", { id: int("id").autoincrement().primaryKey(), userId: int("userId").notNull(), noticeVersion: varchar("noticeVersion", { length: 32 }).notNull(), consentType: varchar("consentType", { length: 64 }).notNull(), granted: boolean("granted").notNull(), createdAt: timestamp("createdAt").defaultNow().notNull() }, table => ({ consentUserIdx: index("consent_user_idx").on(table.userId) }));
+export const locationChecks = mysqlTable("location_checks", { id: int("id").autoincrement().primaryKey(), userId: int("userId").notNull(), eligible: boolean("eligible").notNull(), checkedAt: timestamp("checkedAt").defaultNow().notNull(), method: varchar("method", { length: 64 }).notNull(), coarseRiskFlag: boolean("coarseRiskFlag").default(false).notNull() }, table => ({ locationUserIdx: index("location_user_idx").on(table.userId, table.checkedAt) }));
+export const campusConfig = mysqlTable("campus_config", { id: int("id").autoincrement().primaryKey(), name: varchar("name", { length: 120 }).notNull(), latitude: decimal("latitude", { precision: 10, scale: 7 }).notNull(), longitude: decimal("longitude", { precision: 10, scale: 7 }).notNull(), radiusMeters: int("radiusMeters").default(7000).notNull(), active: boolean("active").default(true).notNull(), updatedBy: int("updatedBy"), updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull() });
+export const auditLogs = mysqlTable("audit_logs", { id: int("id").autoincrement().primaryKey(), actorId: int("actorId"), action: varchar("action", { length: 80 }).notNull(), objectType: varchar("objectType", { length: 80 }).notNull(), objectId: varchar("objectId", { length: 80 }), outcome: varchar("outcome", { length: 80 }).notNull(), createdAt: timestamp("createdAt").defaultNow().notNull() }, table => ({ auditTimeIdx: index("audit_time_idx").on(table.createdAt) }));
+export const deletionRequests = mysqlTable("deletion_requests", { id: int("id").autoincrement().primaryKey(), userId: int("userId").notNull(), status: mysqlEnum("status", ["requested", "processing", "completed", "cancelled"]).default("requested").notNull(), requestedAt: timestamp("requestedAt").defaultNow().notNull(), completedAt: timestamp("completedAt") }, table => ({ deletionUserIdx: index("deletion_user_idx").on(table.userId, table.status) }));
 
-// TODO: Add your tables here
+export type User = typeof users.$inferSelect; export type InsertUser = typeof users.$inferInsert;

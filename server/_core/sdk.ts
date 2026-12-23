@@ -689,6 +689,7 @@ function buildCronUser(
     createdAt: now,
     updatedAt: now,
     lastSignedIn: now,
+    status: "active",
     taskUid: userInfo.taskUid ?? undefined,
     isCron: true,
   };
