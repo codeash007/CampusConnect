@@ -12,6 +12,8 @@ Protected API operations are available under the typed tRPC router:
 | --- | --- |
 | `account.snapshot` | Read the authenticated account, profile, preferences, and verification state |
 | `account.saveProfile` | Create or update the authenticated profile and mark it pending review |
+| `account.uploadProfilePhoto` | Validate a JPG, PNG, or WebP upload up to 5 MB and store it in private managed storage with pending moderation status |
+| `account.photoUrl` | Return the authenticated user's latest non-rejected photo through a short-lived signed URL |
 | `account.savePreferences` | Persist age, intent, and discovery preferences |
 | `account.consent` | Persist versioned required/optional consent records |
 | `account.requestDeletion` | Create a deletion request and mark the account deleted |
@@ -56,6 +58,12 @@ The authenticated My profile screen now reads `account.snapshot` instead of show
 
 Authenticated Discover now requests a foreground browser location check through `location.checkEligibility`, shows pending, denied, outside-campus, and unconfigured states, and only fetches candidates through `discovery.list` after eligibility succeeds. Candidate cards use backend profile data and do not invent ages, photos, or interest badges when those fields are unavailable. Like and pass controls call the protected `discovery.action` mutation, preserve idempotency on the server, and surface mutual-match success without claiming a match before the backend confirms it. The labelled demo remains synthetic and independent.
 
+## Private profile photo flow
+
+Authenticated users can select a JPG, PNG, or WebP image up to 5 MB from My profile. The server validates the declared MIME type, data-URL shape, decoded byte size, and image magic signature before storing the bytes under a private `private/profiles/{userId}/...` object key through the managed storage helper. Storage credentials and private object paths are never sent to the browser.
+
+New uploads are inserted into `profilePhotos` with `pending` moderation status. The owner can see the latest non-rejected upload using a five-minute signed URL, including its pending state. Discover and Matches call the same server-side approved-photo lookup and only return a short-lived signed `photoUrl` for photos whose moderation status is `approved`; otherwise the UI falls back to initials. Direct private gateway access remains blocked.
+
 ## Validation completed
 
 ## Matches UI and unmatch completion
@@ -71,4 +79,4 @@ Authenticated Matches now consumes `matches.list` and never renders the syntheti
 - Existing test suite passes: 7 files, 123 tests.
 - Demo HTML/runtime smoke check passes.
 
-Browser-level mobile and visual QA, live OAuth callback testing, real provider age verification, private storage upload testing, and end-to-end authenticated writes still require configured credentials and an authorized test account.
+Browser-level mobile and visual QA, live OAuth callback testing, real provider age verification, live private storage upload testing, moderation tooling, and end-to-end authenticated writes still require configured credentials and an authorized test account.

@@ -2,9 +2,10 @@ import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
 import { getDb } from "./db";
 import {
   ageChecks, auditLogs, blocks, campusConfig, consentRecords, conversations, deletionRequests,
-  interests, likes, locationChecks, matches, messages, preferences, profiles, reports,
+  interests, likes, locationChecks, matches, messages, preferences, profilePhotos, profiles, reports,
   studentVerifications, users,
 } from "../drizzle/schema";
+import { storageGetSignedUrl, storagePutPrivate } from "./storage";
 
 export async function ensureCampusAccount(userId: number) {
   const db = await getDb();
@@ -27,6 +28,38 @@ export async function saveProfile(userId: number, input: { displayName: string; 
   const db = await getDb(); if (!db) throw new Error("Database is not available");
   await db.insert(profiles).values({ userId, displayName: input.displayName, bio: input.bio ?? null, courseLabel: input.courseLabel ?? null, yearLabel: input.yearLabel ?? null, profileStatus: "pending" }).onDuplicateKeyUpdate({ set: { displayName: input.displayName, bio: input.bio ?? null, courseLabel: input.courseLabel ?? null, yearLabel: input.yearLabel ?? null, profileStatus: "pending" } });
   return getAccountSnapshot(userId);
+}
+
+const PHOTO_LIMIT_BYTES = 5 * 1024 * 1024;
+const PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as const;
+
+function hasValidImageSignature(bytes: Buffer, mimeType: keyof typeof PHOTO_TYPES) {
+  if (mimeType === "image/jpeg") return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (mimeType === "image/png") return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  return bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP";
+}
+
+export async function uploadProfilePhoto(userId: number, input: { dataUrl: string; mimeType: keyof typeof PHOTO_TYPES }) {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  const prefix = `data:${input.mimeType};base64,`;
+  if (!input.dataUrl.startsWith(prefix)) throw new Error("Invalid image payload");
+  const bytes = Buffer.from(input.dataUrl.slice(prefix.length), "base64");
+  if (!bytes.length || bytes.length > PHOTO_LIMIT_BYTES || !hasValidImageSignature(bytes, input.mimeType)) throw new Error("Invalid or oversized image");
+  const stored = await storagePutPrivate(`profiles/${userId}/${crypto.randomUUID()}.${PHOTO_TYPES[input.mimeType]}`, bytes, input.mimeType);
+  await db.insert(profilePhotos).values({ userId, objectKey: stored.key, moderationStatus: "pending" });
+  return { uploaded: true, status: "pending" } as const;
+}
+
+export async function getOwnProfilePhotoUrl(userId: number) {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  const [photo] = await db.select().from(profilePhotos).where(and(eq(profilePhotos.userId, userId), ne(profilePhotos.moderationStatus, "rejected"))).orderBy(desc(profilePhotos.createdAt)).limit(1);
+  return photo ? { url: await storageGetSignedUrl(photo.objectKey, 300), status: photo.moderationStatus } : { url: null, status: null };
+}
+
+async function getApprovedProfilePhotoUrl(userId: number) {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  const [photo] = await db.select().from(profilePhotos).where(and(eq(profilePhotos.userId, userId), eq(profilePhotos.moderationStatus, "approved"))).orderBy(desc(profilePhotos.createdAt)).limit(1);
+  return photo ? storageGetSignedUrl(photo.objectKey, 300) : null;
 }
 
 export async function updatePreferences(userId: number, input: { ageMin: number; ageMax: number; intent: "friends" | "dating" | "open_to_both"; discoveryEnabled: boolean }) {
@@ -67,7 +100,7 @@ export async function getDiscoverCandidates(userId: number) {
   const ids = rows.map(row => row.user.id);
   const approvedAges = ids.length ? await db.select().from(ageChecks).where(and(inArray(ageChecks.userId, ids), eq(ageChecks.status, "verified_18_plus"))) : [];
   const ageSet = new Set(approvedAges.map(row => row.userId));
-  return rows.filter(row => !exclusions.includes(row.user.id) && ageSet.has(row.user.id) && row.preference.ageMin <= me.ageMax && row.preference.ageMax >= me.ageMin && (me.intent === "open_to_both" || row.preference.intent === me.intent || row.preference.intent === "open_to_both")).map(row => ({ ...row.profile, name: row.profile.displayName, course: row.profile.courseLabel, year: row.profile.yearLabel }));
+  return Promise.all(rows.filter(row => !exclusions.includes(row.user.id) && ageSet.has(row.user.id) && row.preference.ageMin <= me.ageMax && row.preference.ageMax >= me.ageMin && (me.intent === "open_to_both" || row.preference.intent === me.intent || row.preference.intent === "open_to_both")).map(async row => ({ ...row.profile, name: row.profile.displayName, course: row.profile.courseLabel, year: row.profile.yearLabel, photoUrl: await getApprovedProfilePhotoUrl(row.user.id) })));
 }
 
 export async function applyLike(userId: number, receiverId: number, action: "like" | "pass") {
@@ -96,7 +129,7 @@ export async function listMatches(userId: number) {
     if (!other) continue;
     const [blocked] = await db.select().from(blocks).where(or(and(eq(blocks.blockerId, userId), eq(blocks.blockedId, otherUserId)), and(eq(blocks.blockerId, otherUserId), eq(blocks.blockedId, userId)))).limit(1);
     if (blocked) continue;
-    result.push({ matchId: row.match.id, otherUserId, conversationId: row.conversation?.id ?? null, createdAt: row.match.createdAt, status: row.match.status, profile: other.profile ? { displayName: other.profile.displayName, bio: other.profile.bio, courseLabel: other.profile.courseLabel, yearLabel: other.profile.yearLabel, profileStatus: other.profile.profileStatus } : null });
+    result.push({ matchId: row.match.id, otherUserId, conversationId: row.conversation?.id ?? null, createdAt: row.match.createdAt, status: row.match.status, profile: other.profile ? { displayName: other.profile.displayName, bio: other.profile.bio, courseLabel: other.profile.courseLabel, yearLabel: other.profile.yearLabel, profileStatus: other.profile.profileStatus } : null, photoUrl: await getApprovedProfilePhotoUrl(otherUserId) });
   }
   return result;
 }

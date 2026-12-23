@@ -7,6 +7,7 @@ import * as campus from "./campus";
 
 const profileInput = z.object({ displayName: z.string().trim().min(2).max(80), bio: z.string().trim().max(500).optional(), courseLabel: z.string().trim().max(120).optional(), yearLabel: z.string().trim().max(32).optional() });
 const preferenceInput = z.object({ ageMin: z.number().int().min(18).max(99), ageMax: z.number().int().min(18).max(99), intent: z.enum(["friends", "dating", "open_to_both"]), discoveryEnabled: z.boolean() }).refine(value => value.ageMin <= value.ageMax, "ageMin must not exceed ageMax");
+const photoInput = z.object({ mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]), dataUrl: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).max(7_000_000) });
 
 export const appRouter = router({
   system: systemRouter,
@@ -17,6 +18,8 @@ export const appRouter = router({
   account: router({
     snapshot: protectedProcedure.query(({ ctx }) => campus.getAccountSnapshot(ctx.user.id)),
     saveProfile: protectedProcedure.input(profileInput).mutation(({ ctx, input }) => campus.saveProfile(ctx.user.id, input)),
+    uploadProfilePhoto: protectedProcedure.input(photoInput).mutation(({ ctx, input }) => campus.uploadProfilePhoto(ctx.user.id, input)),
+    photoUrl: protectedProcedure.query(({ ctx }) => campus.getOwnProfilePhotoUrl(ctx.user.id)),
     savePreferences: protectedProcedure.input(preferenceInput).mutation(({ ctx, input }) => campus.updatePreferences(ctx.user.id, input)),
     consent: protectedProcedure.input(z.object({ consentType: z.string().min(1).max(64), granted: z.boolean(), noticeVersion: z.string().max(32).optional() })).mutation(({ ctx, input }) => campus.recordConsent(ctx.user.id, input.consentType, input.granted, input.noticeVersion)),
     requestDeletion: protectedProcedure.mutation(({ ctx }) => campus.requestDeletion(ctx.user.id)),
