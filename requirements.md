@@ -16,7 +16,7 @@ CampusConnect is a responsive, campus-exclusive social discovery web app for ver
 - Adults 18+ only; no under-18 access to discovery, matches, or chat.
 - No exact location, distance, coordinates, public directory, popularity ranking, swipe gamification, or unsolicited messaging.
 - CampusConnect and the LPU reference are treated as working concepts, not official university branding.
-- Synthetic profiles and messages are limited to the labelled demo; authenticated mode must not invent profiles, ages, interests, photos or conversations.
+- Synthetic profiles and messages are limited to the labelled demo; the demo is read-only for profile data and routes Add photo/Edit profile to secure sign-in. Authenticated mode must not invent profiles, ages, interests, photos or conversations.
 
 ## Visual direction
 - Premium dark minimal interface with charcoal surfaces, violet accents, calm trust-oriented interactions.

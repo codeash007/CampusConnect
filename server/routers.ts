@@ -6,7 +6,7 @@ import { z } from "zod";
 import * as campus from "./campus";
 
 const profileInput = z.object({ displayName: z.string().trim().min(2).max(80), bio: z.string().trim().max(500).optional(), courseLabel: z.string().trim().max(120).optional(), yearLabel: z.string().trim().max(32).optional() });
-const preferenceInput = z.object({ ageMin: z.number().int().min(18).max(99), ageMax: z.number().int().min(18).max(99), intent: z.enum(["friends", "dating", "open_to_both"]), discoveryEnabled: z.boolean() }).refine(value => value.ageMin <= value.ageMax, "ageMin must not exceed ageMax");
+const preferenceInput = z.object({ ageMin: z.number().int().min(18).max(99), ageMax: z.number().int().min(18).max(99), intent: z.enum(["friends", "dating", "open_to_both"]), discoveryEnabled: z.boolean(), matchNotifications: z.boolean().optional(), messageNotifications: z.boolean().optional() }).refine(value => value.ageMin <= value.ageMax, "ageMin must not exceed ageMax");
 const photoInput = z.object({ mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]), dataUrl: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).max(7_000_000) });
 
 export const appRouter = router({

@@ -4,7 +4,7 @@
 
 CampusConnect now uses the starter's real Manus OAuth session and protected tRPC procedures instead of silently treating the local demo as an authenticated account. The public landing page has a real secure sign-in action. The existing visual experience remains available as a clearly labelled synthetic demo at `/?demo=1`; the demo never claims a real account, verification, or persisted conversation.
 
-The managed MySQL schema now includes users, profiles, age checks, student verification, preferences, interests, user interests, private profile photos, likes/passes, matches, conversations, messages, blocks, reports, moderation actions, consent records, location checks, campus configuration, audit logs, and deletion requests. The additive migration is `drizzle/0001_sweet_loa.sql`.
+The managed MySQL schema now includes users, profiles, age checks, student verification, preferences (including persistent match/message notification switches), interests, user interests, private profile photos, likes/passes, matches, conversations, messages, blocks, reports, moderation actions, consent records, location checks, campus configuration, audit logs, and deletion requests. The additive migrations are `drizzle/0001_sweet_loa.sql` and `drizzle/0002_sturdy_warlock.sql`.
 
 Protected API operations are available under the typed tRPC router:
 
@@ -14,7 +14,7 @@ Protected API operations are available under the typed tRPC router:
 | `account.saveProfile` | Create or update the authenticated profile and mark it pending review |
 | `account.uploadProfilePhoto` | Validate a JPG, PNG, or WebP upload up to 5 MB and store it in private managed storage with pending moderation status |
 | `account.photoUrl` | Return the authenticated user's latest non-rejected photo through a short-lived signed URL |
-| `account.savePreferences` | Persist age, intent, and discovery preferences |
+| `account.savePreferences` | Persist age, intent, discovery visibility, and match/message notification preferences |
 | `account.consent` | Persist versioned required/optional consent records |
 | `account.requestDeletion` | Create a deletion request and mark the account deleted |
 | `account.requestDataExport` | Queue a private data-copy request in the audit trail |
@@ -57,7 +57,7 @@ The managed MySQL service does not expose PostgreSQL Row Level Security. The pro
 
 ## Profile UI completion
 
-The authenticated My profile screen now reads `account.snapshot` instead of showing a hardcoded personal profile. New accounts get default preference and age-check rows initialized safely on their first snapshot request. Users see a clear create-profile onboarding state when no profile exists, and can create or edit display name, bio, course, and year through a validated modal backed by `account.saveProfile`; successful saves invalidate the account snapshot. The labelled demo keeps its synthetic profile controls separate from authenticated data.
+The authenticated My profile screen now reads `account.snapshot` instead of showing a hardcoded personal profile. New accounts get default preference and age-check rows initialized safely on their first snapshot request. Users see a clear create-profile onboarding state when no profile exists, and can create or edit display name, bio, course, and year through a validated modal backed by `account.saveProfile`; successful saves invalidate the account snapshot. The labelled demo is read-only: its Add photo/Edit profile actions send the user into secure sign-in, where the real backend-connected profile flow is available.
 
 ## Discover UI completion
 
@@ -73,7 +73,7 @@ New uploads are inserted into `profilePhotos` with `pending` moderation status. 
 
 Every logged-in account receives a stable support identifier derived from its server user row, such as `CC-000001`; it is safe to share with support but is not an authentication credential. The admin workspace is live-only in authenticated mode and shows total students, active accounts, today’s login count, pending profile/photo/verification work, open reports, active matches, and a searchable student directory. Duplicate names can therefore be disambiguated by Student ID or email without exposing OAuth identifiers.
 
-Settings now persists discovery visibility through `account.savePreferences`, queues data-export requests, and requires confirmation before account deletion. The authenticated Messages screen reads and sends only through participant-authorized conversation procedures; the labelled demo remains synthetic. Safety Centre can read the current user's blocked list and unblock accounts without exposing another user's private data.
+Settings now persists discovery visibility and both notification toggles through `account.savePreferences` backed by the `preferences` table, queues data-export requests, and requires confirmation before account deletion. In labelled demo mode, preference/data/account actions route to secure sign-in rather than pretending to save synthetic data. The authenticated Messages screen reads and sends only through participant-authorized conversation procedures; the labelled demo remains synthetic. Safety Centre can read the current user's blocked list and unblock accounts without exposing another user's private data.
 
 ## Validation completed
 

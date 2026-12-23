@@ -66,9 +66,10 @@ async function getApprovedProfilePhotoUrl(userId: number) {
   return photo ? storageGetSignedUrl(photo.objectKey, 300) : null;
 }
 
-export async function updatePreferences(userId: number, input: { ageMin: number; ageMax: number; intent: "friends" | "dating" | "open_to_both"; discoveryEnabled: boolean }) {
+export async function updatePreferences(userId: number, input: { ageMin: number; ageMax: number; intent: "friends" | "dating" | "open_to_both"; discoveryEnabled: boolean; matchNotifications?: boolean; messageNotifications?: boolean }) {
   const db = await getDb(); if (!db) throw new Error("Database is not available");
-  await db.insert(preferences).values({ userId, ...input }).onDuplicateKeyUpdate({ set: input });
+  const normalized = { ...input, matchNotifications: input.matchNotifications ?? true, messageNotifications: input.messageNotifications ?? true };
+  await db.insert(preferences).values({ userId, ...normalized }).onDuplicateKeyUpdate({ set: normalized });
   return db.select().from(preferences).where(eq(preferences.userId, userId)).limit(1);
 }
 
