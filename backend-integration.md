@@ -38,7 +38,7 @@ To add application-owned email/password accounts, configure Better Auth and an o
 
 The managed database is MySQL-compatible, not PostgreSQL/PostGIS. The implementation therefore performs a server-side Haversine calculation against an admin-configured campus latitude/longitude and radius, persists only the eligibility result, and never stores raw coordinates. If a future deployment requires PostGIS specifically, it must move this capability to an external PostgreSQL service and migrate the location query contract.
 
-The LPU campus anchor is intentionally not seeded because the PRD requires an authorized, verified reference point rather than a guessed centroid. A `campus_config` row must be added by an authorized operator before eligibility can pass.
+The active managed configuration currently uses the authorized safe-default LPU main-campus anchor at latitude `31.2534000`, longitude `75.7051000`, with a conservative `3000` metre radius. This is a configuration default for MVP testing and should be reviewed against an official campus boundary before pilot launch.
 
 ## Required configuration before a real pilot
 
