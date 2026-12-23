@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: campusconnect
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3000
+      - key: DATABASE_URL
+        sync: false
+      - key: MANUS_API_KEY
+        sync: false
+      - key: MANUS_API_BROWSER_KEY
+        sync: false
+      - key: MANUS_API_URL
+        sync: false
+      - key: MANUS_JWT_SECRET
+        sync: false
+      - key: MANUS_OAUTH_API_URL
+        sync: false
+      - key: MANUS_OAUTH_PORTAL_URL
+        sync: false
+      - key: MANUS_PROJECT_ID
+        sync: false
+      - key: MANUS_STORAGE_GATEWAY_MODE
+        sync: false
+      - key: OWNER_OPEN_ID
+        sync: false

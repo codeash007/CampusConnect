@@ -1,0 +1,97 @@
+name: CampusConnect CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: campusconnect-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22
+  PNPM_VERSION: 10.18.0
+
+jobs:
+  quality:
+    name: Typecheck, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm check
+
+      - name: Test
+        run: pnpm test -- --run
+
+      - name: Build frontend and backend
+        run: pnpm build
+
+  container:
+    name: Validate production container
+    needs: quality
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build --tag campusconnect:${{ github.sha }} .
+
+      - name: Verify image metadata
+        run: docker image inspect campusconnect:${{ github.sha }} --format '{{.Config.Entrypoint}} {{.Config.Cmd}}'
+
+  deploy:
+    name: Deploy to Render
+    needs: [quality, container]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+    env:
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+    steps:
+      - name: Report missing Render deploy hook
+        if: env.RENDER_DEPLOY_HOOK_URL == ''
+        run: |
+          echo "RENDER_DEPLOY_HOOK_URL is not configured; CI passed but Render deploy was skipped."
+          echo "Add the Render deploy hook as a GitHub Actions secret to enable automatic deployment."
+
+      - name: Trigger Render deploy hook
+        if: env.RENDER_DEPLOY_HOOK_URL != ''
+        run: |
+          response=$(curl --fail --silent --show-error --retry 3 --retry-delay 5 \
+            --request POST "$RENDER_DEPLOY_HOOK_URL")
+          echo "Render deploy accepted: $response"
+
+      - name: Deployment handoff note
+        run: |
+          echo "Render deployment was triggered after tests, build, and Docker validation passed."
+          echo "Render completes the rollout asynchronously; verify /api/health in the Render service after deployment."
