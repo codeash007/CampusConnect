@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, like, ne, or } from "drizzle-orm";
 import { getDb } from "./db";
 import {
   ageChecks, auditLogs, blocks, campusConfig, consentRecords, conversations, deletionRequests,
@@ -6,6 +6,10 @@ import {
   studentVerifications, users,
 } from "../drizzle/schema";
 import { storageGetSignedUrl, storagePutPrivate } from "./storage";
+
+export function formatStudentId(userId: number) {
+  return `CC-${String(userId).padStart(6, "0")}`;
+}
 
 export async function ensureCampusAccount(userId: number) {
   const db = await getDb();
@@ -179,7 +183,101 @@ export async function requestDeletion(userId: number) {
   await db.update(users).set({ status: "deleted" }).where(eq(users.id, userId));
 }
 
+export async function requestDataExport(userId: number) {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  await db.insert(auditLogs).values({ actorId: userId, action: "data.export_request", objectType: "user", objectId: String(userId), outcome: "queued" });
+  return { queued: true } as const;
+}
+
+export async function listBlockedUsers(userId: number) {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  const rows = await db.select({ block: blocks, user: users, profile: profiles }).from(blocks).innerJoin(users, eq(users.id, blocks.blockedId)).leftJoin(profiles, eq(profiles.userId, users.id)).where(eq(blocks.blockerId, userId)).orderBy(desc(blocks.createdAt));
+  return rows.map(row => ({ userId: row.user.id, studentId: formatStudentId(row.user.id), name: row.profile?.displayName || row.user.name || "Campus member", blockedAt: row.block.createdAt }));
+}
+
+export async function unblockUser(userId: number, blockedId: number) {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  await db.delete(blocks).where(and(eq(blocks.blockerId, userId), eq(blocks.blockedId, blockedId)));
+  return { success: true, userId: blockedId } as const;
+}
+
 export async function adminVerificationQueue() {
   const db = await getDb(); if (!db) throw new Error("Database is not available");
   return db.select({ verification: studentVerifications, user: users, profile: profiles }).from(studentVerifications).innerJoin(users, eq(users.id, studentVerifications.userId)).leftJoin(profiles, eq(profiles.userId, users.id)).where(eq(studentVerifications.status, "pending")).orderBy(desc(studentVerifications.createdAt));
+}
+
+export async function adminProfileQueue() {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  return db.select({ profile: profiles, user: users }).from(profiles).innerJoin(users, eq(users.id, profiles.userId)).where(eq(profiles.profileStatus, "pending")).orderBy(desc(profiles.updatedAt));
+}
+
+export async function adminPhotoQueue() {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  return db.select({ photo: profilePhotos, user: users, profile: profiles }).from(profilePhotos).innerJoin(users, eq(users.id, profilePhotos.userId)).leftJoin(profiles, eq(profiles.userId, users.id)).where(eq(profilePhotos.moderationStatus, "pending")).orderBy(desc(profilePhotos.createdAt));
+}
+
+export async function adminOverview() {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+  const [total, active, today, pendingProfiles, pendingVerifications, pendingPhotos, activeMatches, openReportCount] = await Promise.all([
+    db.select({ total: count() }).from(users),
+    db.select({ total: count() }).from(users).where(eq(users.status, "active")),
+    db.select({ total: count() }).from(users).where(gte(users.lastSignedIn, startOfToday)),
+    db.select({ total: count() }).from(profiles).where(eq(profiles.profileStatus, "pending")),
+    db.select({ total: count() }).from(studentVerifications).where(eq(studentVerifications.status, "pending")),
+    db.select({ total: count() }).from(profilePhotos).where(eq(profilePhotos.moderationStatus, "pending")),
+    db.select({ total: count() }).from(matches).where(eq(matches.status, "active")),
+    db.select({ total: count() }).from(reports).where(eq(reports.status, "open")),
+  ]);
+  const value = (rows: Array<{ total: number | bigint }>) => Number(rows[0]?.total ?? 0);
+  return {
+    totalStudents: value(total), activeStudents: value(active), loginsToday: value(today),
+    pendingProfiles: value(pendingProfiles), pendingVerifications: value(pendingVerifications),
+    pendingPhotos: value(pendingPhotos), activeMatches: value(activeMatches), openReports: value(openReportCount),
+  };
+}
+
+export async function adminStudents(input: { q?: string; limit: number; offset: number }) {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  const query = input.q?.trim() ?? "";
+  const clauses = query ? [like(users.name, `%${query}%`), like(users.email, `%${query}%`), like(profiles.displayName, `%${query}%`)] : [];
+  const idText = query.match(/^CC[-_ ]?(\d+)$/i)?.[1] ?? (query.match(/^\d+$/) ? query : null);
+  const idMatch = idText ? Number(idText) : null;
+  if (idMatch !== null && Number.isSafeInteger(idMatch)) clauses.push(eq(users.id, idMatch));
+  const where = clauses.length ? or(...clauses) : undefined;
+  const rows = await db.select({ user: users, profile: profiles, verification: studentVerifications })
+    .from(users)
+    .leftJoin(profiles, eq(profiles.userId, users.id))
+    .leftJoin(studentVerifications, eq(studentVerifications.userId, users.id))
+    .where(where)
+    .orderBy(desc(users.lastSignedIn))
+    .limit(input.limit)
+    .offset(input.offset);
+  return rows.map(row => ({
+    studentId: formatStudentId(row.user.id), userId: row.user.id, name: row.user.name, email: row.user.email,
+    status: row.user.status, role: row.user.role, createdAt: row.user.createdAt, lastSignedIn: row.user.lastSignedIn,
+    profile: row.profile ? { displayName: row.profile.displayName, status: row.profile.profileStatus, course: row.profile.courseLabel, year: row.profile.yearLabel } : null,
+    verificationStatus: row.verification?.status ?? null,
+  }));
+}
+
+export async function adminReviewVerification(adminId: number, userId: number, status: "approved" | "rejected" | "more_info") {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  await db.update(studentVerifications).set({ status, reviewedBy: adminId, reviewedAt: new Date() }).where(eq(studentVerifications.userId, userId));
+  await db.insert(auditLogs).values({ actorId: adminId, action: "verification.review", objectType: "student_verification", objectId: String(userId), outcome: status });
+  return { userId, status } as const;
+}
+
+export async function adminReviewProfile(adminId: number, userId: number, status: "approved" | "rejected") {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  await db.update(profiles).set({ profileStatus: status }).where(eq(profiles.userId, userId));
+  await db.insert(auditLogs).values({ actorId: adminId, action: "profile.review", objectType: "profile", objectId: String(userId), outcome: status });
+  return { userId, status } as const;
+}
+
+export async function adminReviewPhoto(adminId: number, photoId: number, status: "approved" | "rejected") {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  await db.update(profilePhotos).set({ moderationStatus: status }).where(eq(profilePhotos.id, photoId));
+  await db.insert(auditLogs).values({ actorId: adminId, action: "photo.review", objectType: "profile_photo", objectId: String(photoId), outcome: status });
+  return { photoId, status } as const;
 }

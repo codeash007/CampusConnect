@@ -17,6 +17,7 @@ Protected API operations are available under the typed tRPC router:
 | `account.savePreferences` | Persist age, intent, and discovery preferences |
 | `account.consent` | Persist versioned required/optional consent records |
 | `account.requestDeletion` | Create a deletion request and mark the account deleted |
+| `account.requestDataExport` | Queue a private data-copy request in the audit trail |
 | `location.checkEligibility` | Perform a transient foreground location radius check and persist only the outcome |
 | `discovery.list` | Return only active, approved, adult-verified, preference-compatible, unblocked profiles after a current eligible location check |
 | `discovery.action` | Persist an idempotent like/pass and create a canonical match only after reciprocal likes |
@@ -26,7 +27,11 @@ Protected API operations are available under the typed tRPC router:
 | `conversations.messages` | Read messages only when the caller is a participant in the active match |
 | `conversations.send` | Send a bounded message only inside an authorized conversation |
 | `safety.report` | Persist a categorized private report and an audit event |
+| `safety.blocked` / `safety.unblock` | Read and remove the authenticated user's own blocks |
 | `admin.verificationQueue` | Read the verification queue only for application admins |
+| `admin.overview` | Return live student, login, review, report and match counts for admins |
+| `admin.students` | Search students by display name, login name, email or stable `CC-000001` support ID |
+| `admin.reviewVerification` / `admin.reviewProfile` / `admin.reviewPhoto` | Apply role-scoped moderation decisions and write audit events |
 
 ## Authentication configuration
 
@@ -64,11 +69,17 @@ Authenticated users can select a JPG, PNG, or WebP image up to 5 MB from My prof
 
 New uploads are inserted into `profilePhotos` with `pending` moderation status. The owner can see the latest non-rejected upload using a five-minute signed URL, including its pending state. Discover and Matches call the same server-side approved-photo lookup and only return a short-lived signed `photoUrl` for photos whose moderation status is `approved`; otherwise the UI falls back to initials. Direct private gateway access remains blocked.
 
+## Operations and account controls
+
+Every logged-in account receives a stable support identifier derived from its server user row, such as `CC-000001`; it is safe to share with support but is not an authentication credential. The admin workspace is live-only in authenticated mode and shows total students, active accounts, today’s login count, pending profile/photo/verification work, open reports, active matches, and a searchable student directory. Duplicate names can therefore be disambiguated by Student ID or email without exposing OAuth identifiers.
+
+Settings now persists discovery visibility through `account.savePreferences`, queues data-export requests, and requires confirmation before account deletion. The authenticated Messages screen reads and sends only through participant-authorized conversation procedures; the labelled demo remains synthetic. Safety Centre can read the current user's blocked list and unblock accounts without exposing another user's private data.
+
 ## Validation completed
 
 ## Matches UI and unmatch completion
 
-Authenticated Matches now consumes `matches.list` and never renders the synthetic match records. It displays the other participant's safe profile fields, initials fallback, match date, conversation availability, loading/error/empty states, and a message action. `matches.unmatch` requires the authenticated user to be a participant, ends the active match, closes the associated conversation, and is exposed in the UI behind an explicit confirmation modal. Blocked participants are filtered from match results and block operations also close related conversations. Real persistent message rendering remains the next phase, as specified by the Phase 2A brief.
+Authenticated Matches now consumes `matches.list` and never renders the synthetic match records. It displays the other participant's safe profile fields, initials fallback, match date, conversation availability, loading/error/empty states, and a message action. `matches.unmatch` requires the authenticated user to be a participant, ends the active match, closes the associated conversation, and is exposed in the UI behind an explicit confirmation modal. Blocked participants are filtered from match results and block operations also close related conversations. Authenticated Messages now reads and sends persistent conversation messages through the same participant checks.
 
 - TypeScript check passes.
 - Production build passes.
