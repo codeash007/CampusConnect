@@ -15,6 +15,7 @@ export async function ensureCampusAccount(userId: number) {
 
 export async function getAccountSnapshot(userId: number) {
   const db = await getDb(); if (!db) throw new Error("Database is not available");
+  await ensureCampusAccount(userId);
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   const [profile] = await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1);
   const [preference] = await db.select().from(preferences).where(eq(preferences.userId, userId)).limit(1);
