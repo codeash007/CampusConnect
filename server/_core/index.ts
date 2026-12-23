@@ -18,6 +18,22 @@ async function startServer() {
   app.get("/api/platform/config.js", (_req, res) => {
     res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
   });
+  app.get("/manus-routes.json", (_req, res) => {
+    res.json({ routes: [
+      { path: "/", title: "CampusConnect home" },
+      { path: "/app/discover", title: "Discover" },
+      { path: "/app/matches", title: "Matches" },
+      { path: "/app/messages", title: "Messages" },
+      { path: "/app/profile", title: "Profile" },
+      { path: "/app/safety", title: "Safety centre" },
+      { path: "/app/settings", title: "Settings" },
+      { path: "/admin", title: "Admin review" },
+      { path: "/terms", title: "Terms" },
+      { path: "/privacy", title: "Privacy" },
+      { path: "/safety", title: "Safety" },
+      { path: "/help", title: "Help" },
+    ] });
+  });
   registerOAuthRoutes(app);
   // tRPC API
   app.use(

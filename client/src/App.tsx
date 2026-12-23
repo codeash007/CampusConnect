@@ -3,47 +3,47 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { Route, Switch } from "wouter";
+import { Route, Switch, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { loginErrorMessage } from "./const";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 
-// NOTE: About pages
-// - When the app has many pages, lazy-load them instead of importing each one above:
-//   `const Foo = lazy(() => import("./pages/Foo"))`, and wrap `<Switch>` in `<Suspense>`
-// - A page imported above is fetched on every load, and Preview requests each source file
-//   separately, so the number of requests grows with the number of pages
+function AppRoute() {
+  const [, setLocation] = useLocation();
+  useEffect(() => {
+    const path = window.location.pathname;
+    if (path.startsWith("/app/") || path === "/admin") {
+      window.setTimeout(() => setLocation(path), 0);
+    }
+  }, [setLocation]);
+  return <Home />;
+}
 
 function Router() {
-  // make sure to consider if you need authentication for certain routes
   return (
     <Switch>
-      <Route path={"/"} component={Home} />
-      <Route path={"/404"} component={NotFound} />
-      {/* Final fallback route */}
+      <Route path="/" component={AppRoute} />
+      <Route path="/app/:rest*" component={AppRoute} />
+      <Route path="/admin" component={AppRoute} />
+      <Route path="/terms" component={AppRoute} />
+      <Route path="/privacy" component={AppRoute} />
+      <Route path="/safety" component={AppRoute} />
+      <Route path="/help" component={AppRoute} />
+      <Route path="/404" component={NotFound} />
       <Route component={NotFound} />
     </Switch>
   );
 }
 
-// NOTE: About Theme
-// - First choose a default theme according to your design style (dark or light bg), than change color palette in index.css
-//   to keep consistent foreground/background color across components
-// - If you want to make theme switchable, pass `switchable` ThemeProvider and use `useTheme` hook
-
-function App() {
+export default function App() {
   useEffect(() => {
     const message = loginErrorMessage();
     if (message) toast.error(message);
   }, []);
-
   return (
     <ErrorBoundary>
-      <ThemeProvider
-        defaultTheme="light"
-        // switchable
-      >
+      <ThemeProvider defaultTheme="dark">
         <TooltipProvider>
           <Toaster />
           <Router />
@@ -52,5 +52,3 @@ function App() {
     </ErrorBoundary>
   );
 }
-
-export default App;
